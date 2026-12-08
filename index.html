@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NYRO Traffic Checker</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#080b10;
+ color:#fff;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:24px 7%;
+ border-bottom:1px solid #202832;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+}
+.logo{font-size:25px;font-weight:800;letter-spacing:2px}
+.logo span{color:#19d69a}
+.tag{color:#8995a5;font-size:12px}
+main{max-width:1000px;margin:65px auto;padding:20px}
+h1{text-align:center;font-size:38px}
+.subtitle{text-align:center;color:#8995a5;margin-bottom:40px}
+.search{
+ display:flex;gap:10px;padding:12px;
+ background:#111821;border:1px solid #293440;
+ border-radius:14px;
+}
+input{
+ flex:1;min-width:0;background:transparent;
+ border:0;outline:0;color:white;
+ padding:12px;font-size:16px;
+}
+button{
+ background:#19d69a;color:#06130e;
+ border:0;padding:14px 24px;
+ border-radius:9px;font-weight:bold;
+ cursor:pointer;
+}
+button:disabled{opacity:.5}
+#message{text-align:center;color:#a4b0bf;margin:22px}
+.grid{
+ display:grid;
+ grid-template-columns:repeat(2,1fr);
+ gap:16px;
+}
+#results{display:none;margin-top:35px}
+.panel{
+ background:#111821;
+ border:1px solid #25313e;
+ padding:23px;border-radius:13px;
+}
+.panel small{color:#93a0af}
+.value{font-size:28px;font-weight:bold;margin-top:12px}
+.green{color:#19d69a}
+.section-title{margin:30px 0 15px}
+ul{color:#cbd5df;line-height:2}
+footer{text-align:center;color:#647181;padding:40px}
+@media(max-width:600px){
+ .search{flex-direction:column}
+ .grid{grid-template-columns:1fr}
+ h1{font-size:29px}
+ button{width:100%}
+}
+</style>
+</head>
+
+<body>
+<header>
+ <div class="logo">NYRO<span>.</span></div>
+ <div class="tag">TRAFFIC INTELLIGENCE</div>
+</header>
+
+<main>
+ <h1>Website Traffic Checker</h1>
+ <p class="subtitle">
+ Discover website traffic and SEO performance.
+ </p>
+
+ <div class="search">
+  <input id="domain" placeholder="Enter website URL (example.com)">
+  <button id="check" onclick="checkTraffic()">Check Traffic ↗</button>
+ </div>
+
+ <div id="message">Enter a website URL to begin.</div>
+
+ <section id="results">
+  <div class="grid">
+   <div class="panel">
+    <small>Estimated Monthly Visits</small>
+    <div class="value green" id="visits">—</div>
+   </div>
+   <div class="panel">
+    <small>Global Rank</small>
+    <div class="value" id="rank">—</div>
+   </div>
+   <div class="panel">
+    <small>Monthly Traffic Change</small>
+    <div class="value" id="change">—</div>
+   </div>
+   <div class="panel">
+    <small>Data Confidence</small>
+    <div class="value" id="confidence">—</div>
+   </div>
+  </div>
+
+  <h3 class="section-title">Top Countries</h3>
+  <div class="panel"><ul id="countries"></ul></div>
+
+  <h3 class="section-title">Traffic Sources</h3>
+  <div class="panel"><ul id="sources"></ul></div>
+
+  <p style="color:#8995a5;font-size:12px">
+   Traffic figures are third-party estimates, not verified analytics.
+  </p>
+ </section>
+</main>
+
+<footer>NYRO TRAFFIC CHECKER · SEO RESEARCH TOOL</footer>
+
+<script>
+const API_URL = "YOUR_CLOUDFLARE_WORKER_URL";
+
+async function checkTraffic(){
+ const input = document.getElementById("domain");
+ const message = document.getElementById("message");
+ const button = document.getElementById("check");
+ const results = document.getElementById("results");
+
+ try{
+  let value = input.value.trim();
+  if(!value) throw new Error("Please enter a website URL.");
+
+  if(!/^https?:\/\//i.test(value)) value="https://"+value;
+
+  const domain = new URL(value).hostname
+    .replace(/^www\./,"");
+
+  if(!domain.includes(".")) throw new Error("Invalid website URL.");
+
+  if(API_URL === "YOUR_CLOUDFLARE_WORKER_URL"){
+   throw new Error("Traffic API is not connected yet. Backend setup is our next step.");
+  }
+
+  button.disabled=true;
+  button.textContent="Checking...";
+  results.style.display="none";
+  message.textContent="Analyzing "+domain+"...";
+
+  const response=await fetch(
+   API_URL+"?domain="+encodeURIComponent(domain)
+  );
+
+  const data=await response.json();
+
+  if(!response.ok) throw new Error(data.error || "Traffic lookup failed.");
+
+  const s=data.scale || {};
+
+  if(!["ready","partial"].includes(s.status) || s.visits==null){
+   throw new Error("No traffic estimate available for this domain.");
+  }
+
+  document.getElementById("visits").textContent=
+   Number(s.visits).toLocaleString();
+
+  document.getElementById("rank").textContent=
+   s.global_rank ? "#"+Number(s.global_rank).toLocaleString() : "Unavailable";
+
+  document.getElementById("change").textContent=
+   s.visits_mom_change_pct==null ? "Unavailable" : s.visits_mom_change_pct+"%";
+
+  document.getElementById("confidence").textContent=
+   s.confidence || "Unavailable";
+
+  const countries=document.getElementById("countries");
+  countries.replaceChildren();
+
+  (s.top_regions || []).forEach(item=>{
+   const li=document.createElement("li");
+   li.textContent=item.country+": "+
+    (item.share==null?"—":(item.share*100).toFixed(1)+"%");
+   countries.appendChild(li);
+  });
+
+  if(!countries.children.length)
+   countries.textContent="No country data available.";
+
+  const sources=document.getElementById("sources");
+  sources.replaceChildren();
+
+  Object.entries(s.sources || {}).forEach(([name,value])=>{
+   const li=document.createElement("li");
+   li.textContent=name+": "+(Number(value)*100).toFixed(1)+"%";
+   sources.appendChild(li);
+  });
+
+  if(!sources.children.length)
+   sources.textContent="No source data available.";
+
+  results.style.display="block";
+  message.textContent="Report for "+domain;
+
+ }catch(error){
+  message.textContent=error.message;
+ }finally{
+  button.disabled=false;
+  button.textContent="Check Traffic ↗";
+ }
+}
+
+document.getElementById("domain").addEventListener("keydown",e=>{
+ if(e.key==="Enter")checkTraffic();
+});
+</script>
+</body>
+</html>
